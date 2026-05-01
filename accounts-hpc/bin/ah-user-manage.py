@@ -12,6 +12,7 @@ from rich.columns import Columns
 from rich.table import Table
 from rich.console import Console
 from rich.pretty import pprint
+from rich.text import Text
 
 from sqlalchemy import and_
 from sqlalchemy import update
@@ -535,6 +536,11 @@ def user_project_add(logger, args, session):
 def user_project_list(logger, args, session):
     all_users = session.query(User).all()
 
+    def format_sshkeys(user):
+        return Text(', '.join(
+            ['[{}...{}]'.format(key.public_key[0:32], key.public_key[-32:]) for key in user.sshkey]
+        ))
+
     if args.project:
         table = Table(
             title=f"Found users for projects {args.project}",
@@ -550,9 +556,7 @@ def user_project_list(logger, args, session):
         projects = session.query(Project).filter(Project.identifier == args.project)
         for project in projects:
             for user in project.user:
-                sshkeys = ', '.join(
-                    ['[{}...{}]'.format(key.public_key[0:32], key.public_key[-32:]) for key in user.sshkey]
-                )
+                sshkeys = format_sshkeys(user)
                 table.add_row("ID = ", str(user.id))
                 table.add_row("First = ", user.first_name)
                 table.add_row("Last = ", user.last_name)
@@ -606,9 +610,7 @@ def user_project_list(logger, args, session):
 
         for user in all_users:
             if args.first.lower() in user.first_name.lower():
-                sshkeys = ', '.join(
-                    ['[{}...{}]'.format(key.public_key[0:32], key.public_key[-32:]) for key in user.sshkey]
-                )
+                sshkeys = format_sshkeys(user)
                 table.add_row("ID = ", str(user.id))
                 table.add_row("First = ", user.first_name)
                 table.add_row("Last = ", user.last_name)
@@ -662,9 +664,7 @@ def user_project_list(logger, args, session):
 
         for user in all_users:
             if args.last.lower() in user.last_name.lower():
-                sshkeys = ', '.join(
-                    ['[{}...{}]'.format(key.public_key[0:32], key.public_key[-32:]) for key in user.sshkey]
-                )
+                sshkeys = format_sshkeys(user)
                 table.add_row("ID = ", str(user.id))
                 table.add_row("First = ", user.first_name)
                 table.add_row("Last = ", user.last_name)
@@ -718,9 +718,7 @@ def user_project_list(logger, args, session):
 
         for user in all_users:
             if args.username.lower() in user.username_api.lower():
-                sshkeys = ', '.join(
-                    ['[{}...{}]'.format(key.public_key[0:32], key.public_key[-32:]) for key in user.sshkey]
-                )
+                sshkeys = format_sshkeys(user)
                 table.add_row("ID = ", str(user.id))
                 table.add_row("First = ", user.first_name)
                 table.add_row("Last = ", user.last_name)
@@ -772,9 +770,7 @@ def user_project_list(logger, args, session):
         table.add_column()
 
         for user in all_users:
-            sshkeys = ', '.join(
-                ['[{}...{}]'.format(key.public_key[0:32], key.public_key[-32:]) for key in user.sshkey]
-            )
+            sshkeys = format_sshkeys(user)
             table.add_row("ID = ", str(user.id))
             table.add_row("First = ", user.first_name)
             table.add_row("Last = ", user.last_name)
