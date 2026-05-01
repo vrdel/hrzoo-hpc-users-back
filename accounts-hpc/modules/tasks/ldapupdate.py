@@ -1,7 +1,7 @@
 from accounts_hpc.shared import init as init_shared, shared
 from accounts_hpc.db import Base, Project, User, SshKey  # type: ignore
 from accounts_hpc.exceptions import AhTaskError
-from accounts_hpc.utils import contains_exception
+from accounts_hpc.utils import add_mail_name_sshkey, contains_exception
 
 from sqlalchemy import and_
 from sqlalchemy import select
@@ -306,8 +306,7 @@ class LdapUpdate(object):
                 target_key = await self._resolve_target_key(user, key)
                 user_sshkey = await user.awaitable_attrs.sshkey
                 user_sshkey.append(target_key)
-                if f'ADD:{target_key.name}' not in user.mail_name_sshkey:
-                    user.mail_name_sshkey.append(f'ADD:{target_key.name}')
+                add_mail_name_sshkey(user, 'ADD', target_key.name)
                 user.mail_is_sshkeyadded = False
                 self.logger.info(f"Added key {target_key.name} for user {user.person_uniqueid}")
 
@@ -321,8 +320,7 @@ class LdapUpdate(object):
                 target_key = target_key.scalars().one()
                 user_target_key = await user.awaitable_attrs.sshkey
                 user_target_key.remove(target_key)
-                if f'DEL:{target_key.name}' not in user.mail_name_sshkey:
-                    user.mail_name_sshkey.append(f'DEL:{target_key.name}')
+                add_mail_name_sshkey(user, 'DEL', target_key.name)
                 user.mail_is_sshkeyremoved = False
                 self.logger.info(f"Removed key {target_key.name} for user {user.person_uniqueid}")
 
@@ -346,8 +344,7 @@ class LdapUpdate(object):
                 # ensuring that SSH keys will be propagated for all LDAP subtrees/projects
                 if identifier == user.projects_api[-1]:
                     user_sshkey.append(target_key)
-                if f'ADD:{target_key.name}' not in user.mail_name_sshkey:
-                    user.mail_name_sshkey.append(f'ADD:{target_key.name}')
+                add_mail_name_sshkey(user, 'ADD', target_key.name)
                 mp = user.mail_project_is_sshkeyadded
                 for prj in mp.keys():
                     if mp[prj]:
@@ -368,8 +365,7 @@ class LdapUpdate(object):
                 # ensuring that SSH keys will be propagated for all LDAP subtrees/projects
                 if identifier == user.projects_api[-1]:
                     user_target_key.remove(target_key)
-                if f'DEL:{target_key.name}' not in user.mail_name_sshkey:
-                    user.mail_name_sshkey.append(f'DEL:{target_key.name}')
+                add_mail_name_sshkey(user, 'DEL', target_key.name)
                 mp = user.mail_project_is_sshkeyremoved
                 for prj in mp.keys():
                     if mp[prj]:

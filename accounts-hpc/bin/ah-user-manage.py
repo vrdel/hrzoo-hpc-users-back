@@ -5,7 +5,7 @@ import argparse
 
 from accounts_hpc.shared import init as init_shared, shared
 from accounts_hpc.db import Base, Project, User, SshKey  # type: ignore
-from accounts_hpc.utils import only_alnum, get_ssh_key_fingerprint, gen_username  # type: ignore
+from accounts_hpc.utils import add_mail_name_sshkey, only_alnum, get_ssh_key_fingerprint, gen_username  # type: ignore
 
 from rich import print
 from rich.columns import Columns
@@ -354,16 +354,14 @@ def user_update(logger, args, session, confopts):
 
         if args.mailnamesshkeyadd:
             for key in args.mailnamesshkeyadd:
-                k = f"ADD:{key}"
-                if k not in user.mail_name_sshkey:
-                    user.mail_name_sshkey.append(k)
+                if add_mail_name_sshkey(user, 'ADD', key):
+                    k = f"ADD:{key}"
                     logger.info(f"Added {k} to mail_name_sshkey for {user.username_api}")
 
         if args.mailnamesshkeyremove:
             for key in args.mailnamesshkeyremove:
-                k = f"DEL:{key}"
-                if k not in user.mail_name_sshkey:
-                    user.mail_name_sshkey.append(k)
+                if add_mail_name_sshkey(user, 'DEL', key):
+                    k = f"DEL:{key}"
                     logger.info(f"Added {k} to mail_name_sshkey for {user.username_api}")
 
         if args.flagactivatedproject:
