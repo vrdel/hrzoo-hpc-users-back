@@ -1,8 +1,6 @@
 #!/usr/bin/env python
 
-import argparse
 import asyncio
-import sys
 import signal
 import timeit
 import datetime
@@ -21,17 +19,8 @@ from accounts_hpc.exceptions import AhTaskError
 from accounts_hpc.utils import contains_exception
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(description="accounts-hpc task daemon")
-    parser.add_argument('--dry-run', action='store_true', default=False,
-                        dest='dry_run',
-                        help='run all tasks once with in-memory DB, only apisync writes data, other tasks only print what would be done')
-    return parser.parse_args()
-
-
 CALLER_NAME = "ah-taskd"
-args = parse_args()
-init_shared(CALLER_NAME, daemon=True, dry_run=args.dry_run)
+init_shared(CALLER_NAME, daemon=True)
 logger = shared.log[CALLER_NAME].get()
 
 
@@ -42,10 +31,9 @@ class FakeArgs(object):
 
 
 class AhDaemon(object):
-    def __init__(self, dry_run=False):
+    def __init__(self):
         self.fakeargs = FakeArgs()
         self.confopts = shared.confopts
-        self.dry_run = dry_run
 
     def _cancel_tasks(self):
         if self.task_apisync:
@@ -103,44 +91,33 @@ class AhDaemon(object):
         except OSError:
             return 0
 
-    async def _init_inmemory_db(self):
-        from accounts_hpc.db import Base  # type: ignore
-        engine = shared._dry_run_engine
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-
     async def run(self):
         try:
             self.task_apisync, self.task_usermetadata, self.task_ldapupdate = None, None, None
             self.task_fairshare, self.task_createdirectories, self.task_emailsend = None, None, None
 
-            if self.dry_run:
-                logger.info("* DRY-RUN mode: using in-memory DB, running all tasks once")
-                await self._init_inmemory_db()
-            else:
-                initial_delay, initial_done = self._initial_delay(), False
+            initial_delay, initial_done = self._initial_delay(), False
 
-                runpid, is_running = self._read_pidfile(), False
-                if runpid:
-                    is_running = self._is_running(runpid)
+            runpid, is_running = self._read_pidfile(), False
+            if runpid:
+                is_running = self._is_running(runpid)
 
-                if runpid and is_running:
-                    logger.info(f'{CALLER_NAME} already running')
-                    raise SystemExit(1)
-                elif runpid and not is_running:
-                    logger.info(f'{CALLER_NAME} cleaning stale pidfile')
-                    os.remove(self.confopts['tasks']['pidfile'])
+            if runpid and is_running:
+                logger.info(f'{CALLER_NAME} already running')
+                raise SystemExit(1)
+            elif runpid and not is_running:
+                logger.info(f'{CALLER_NAME} cleaning stale pidfile')
+                os.remove(self.confopts['tasks']['pidfile'])
 
-                self._write_pidfile()
+            self._write_pidfile()
 
             while True:
                 calls_str = ', '.join(self.confopts['tasks']['call_list'])
-                if not self.dry_run:
-                    logger.info(f"* Scheduled tasks ({calls_str}) every {self.confopts['tasks']['every_min']} minutes...")
-                    if initial_delay and not initial_done:
-                        logger.info(f"* Initial delay ({initial_delay})...")
-                        await asyncio.sleep(initial_delay)
-                        initial_done = True
+                logger.info(f"* Scheduled tasks ({calls_str}) every {self.confopts['tasks']['every_min']} minutes...")
+                if initial_delay and not initial_done:
+                    logger.info(f"* Initial delay ({initial_delay})...")
+                    await asyncio.sleep(initial_delay)
+                    initial_done = True
 
                 if 'apisync' in self.confopts['tasks']['call_list']:
                     logger.info("> Calling apisync task")
@@ -156,7 +133,7 @@ class AhDaemon(object):
                     logger.info("> Calling usermetadata task")
                     start = timeit.default_timer()
                     self.task_usermetadata = asyncio.create_task(
-                        UserMetadata(f'{CALLER_NAME}.usermetadata', self.fakeargs, daemon=True, dry_run=self.dry_run).run()
+                        UserMetadata(f'{CALLER_NAME}.usermetadata', self.fakeargs, daemon=True).run()
                     )
                     await self.task_usermetadata
                     end = timeit.default_timer()
@@ -166,7 +143,7 @@ class AhDaemon(object):
                     logger.info("> Calling ldapupdate task")
                     start = timeit.default_timer()
                     self.task_ldapupdate = asyncio.create_task(
-                        LdapUpdate(f'{CALLER_NAME}.ldapupdate', self.fakeargs, daemon=True, dry_run=self.dry_run).run()
+                        LdapUpdate(f'{CALLER_NAME}.ldapupdate', self.fakeargs, daemon=True).run()
                     )
                     await self.task_ldapupdate
                     end = timeit.default_timer()
@@ -175,19 +152,19 @@ class AhDaemon(object):
                 scheduled = []
                 if 'fairshare' in self.confopts['tasks']['call_list']:
                     self.task_fairshare = asyncio.create_task(
-                        FairshareUpdate(f'{CALLER_NAME}.fairshare', self.fakeargs, daemon=True, dry_run=self.dry_run).run()
+                        FairshareUpdate(f'{CALLER_NAME}.fairshare', self.fakeargs, daemon=True).run()
                     )
                     scheduled.append('fairshare')
 
                 if 'createdirectories' in self.confopts['tasks']['call_list']:
                     self.task_createdirectories = asyncio.create_task(
-                        DirectoriesCreate(f'{CALLER_NAME}.createdirectories', self.fakeargs, daemon=True, dry_run=self.dry_run).run()
+                        DirectoriesCreate(f'{CALLER_NAME}.createdirectories', self.fakeargs, daemon=True).run()
                     )
                     scheduled.append('createdirectories')
 
                 if 'emailsend' in self.confopts['tasks']['call_list']:
                     self.task_emailsend = asyncio.create_task(
-                        SendEmail(f'{CALLER_NAME}.emailsend', self.fakeargs, daemon=True, dry_run=self.dry_run).run()
+                        SendEmail(f'{CALLER_NAME}.emailsend', self.fakeargs, daemon=True).run()
                     )
                     scheduled.append('emailsend')
 
@@ -214,10 +191,6 @@ class AhDaemon(object):
                 end = timeit.default_timer()
                 logger.info(f"> Ended {', '.join(scheduled)} in {format(end - start, '.2f')} seconds")
 
-                if self.dry_run:
-                    logger.info("* DRY-RUN completed")
-                    break
-
                 await asyncio.sleep(self._next_delay())
 
         except AhTaskError:
@@ -227,12 +200,11 @@ class AhDaemon(object):
         except asyncio.CancelledError:
             self._cancel_tasks()
             logger.info("* Stopping task runner...")
-            if not self.dry_run:
-                os.remove(self.confopts['tasks']['pidfile'])
+            os.remove(self.confopts['tasks']['pidfile'])
 
 
 def main():
-    ahd = AhDaemon(dry_run=args.dry_run)
+    ahd = AhDaemon()
     loop = asyncio.get_event_loop()
 
     def clean_exit(sigstr):
