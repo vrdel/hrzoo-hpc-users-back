@@ -19,7 +19,7 @@ def main():
     loop = asyncio.new_event_loop()
 
     try:
-        loop.run_until_complete(ApiSync(args).run())
+        loop.run_until_complete(ApiSync(sys.argv[0], args).run())
 
     except KeyboardInterrupt:
         pass

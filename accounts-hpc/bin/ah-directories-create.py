@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import sys
-import json
 
 from accounts_hpc.tasks.createdirectories import DirectoriesCreate
 from accounts_hpc.shared import init as init_shared
@@ -15,7 +14,7 @@ async def main():
 
     init_shared(sys.argv[0])
 
-    await DirectoriesCreate(args).run()
+    await DirectoriesCreate(sys.argv[0], args).run()
 
 
 if __name__ == '__main__':

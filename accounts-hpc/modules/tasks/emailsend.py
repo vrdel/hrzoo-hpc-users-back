@@ -2,7 +2,7 @@ from accounts_hpc.shared import init as init_shared, shared
 from accounts_hpc.db import User  # type: ignore
 from accounts_hpc.emailsend import EmailSend  # type: ignore
 from accounts_hpc.exceptions import AhTaskError
-from accounts_hpc.utils import contains_exception, chunk_list
+from accounts_hpc.utils import contains_exception, chunk_list, get_mail_name_sshkeys
 
 from sqlalchemy import select
 from sqlalchemy import or_
@@ -12,14 +12,13 @@ import sys
 
 
 class SendEmail(object):
-    def __init__(self, caller, args, daemon=False, dry_run=False):
+    def __init__(self, caller, args, daemon=False):
         init_shared(caller, daemon)
         self.confopts = shared.confopts
         self.logger = shared.log[caller].get()
         self.dbsession = shared.dbsession[caller]
         self.args = args
         self.daemon = daemon
-        self.dry_run = dry_run
         self.project_org = self.confopts['ldap']['mode'].lower() == 'project_organisation'.lower()
         self.users_opened = set()
         self.users_project_opened = dict()
@@ -50,41 +49,44 @@ class SendEmail(object):
             if already_opened == len(user_project):
                 user.mail_name_sshkey = list()
 
-            added_keys = [key for key in user.mail_name_sshkey if key.startswith('ADD:')]
-            removed_keys = [key for key in user.mail_name_sshkey if key.startswith('DEL:')]
+            added_keys = get_mail_name_sshkeys(user, 'ADD')
+            removed_keys = get_mail_name_sshkeys(user, 'DEL')
 
-            nmail = 0
-            for sshkeyname in added_keys:
-                key_name = sshkeyname.split('ADD:', 1)[1]
+            if added_keys:
                 for project in user.mail_project_is_sshkeyadded.keys():
                     if user.mail_project_is_sshkeyadded[project] == False:
-                        email = EmailSend(self.logger, self.confopts,
-                                          user.person_mail,
-                                          sshkeyname=key_name,
-                                          project=project, keyop='add',
-                                          foreign=user.person_type == 'foreign')
-                        if await email.send():
-                            nmail += 1
-                            self.logger.info(f"Send email for added key {key_name} of {user.username_api} - {project}")
+                        nmail = 0
+                        for key_name in added_keys:
+                            email = EmailSend(self.logger, self.confopts,
+                                              user.person_mail,
+                                              sshkeyname=key_name,
+                                              project=project, keyop='add',
+                                              foreign=user.person_type == 'foreign')
+                            if await email.send():
+                                nmail += 1
+                                self.logger.info(f"Send email for added key {key_name} of {user.username_api} - {project}")
+                        if nmail == len(added_keys):
                             user.mail_project_is_sshkeyadded[project] = True
-                if nmail == len(added_keys) * len(user.mail_project_is_sshkeyadded.keys()):
-                    user.mail_name_sshkey = [key for key in user.mail_name_sshkey if not key.startswith('ADD:')]
+            if added_keys and all(user.mail_project_is_sshkeyadded.values()):
+                user.mail_name_sshkey = [key for key in user.mail_name_sshkey if not key.startswith('ADD:')]
 
-            for sshkeyname in removed_keys:
-                key_name = sshkeyname.split('DEL:', 1)[1]
+            if removed_keys:
                 for project in user.mail_project_is_sshkeyremoved.keys():
                     if user.mail_project_is_sshkeyremoved[project] == False:
-                        email = EmailSend(self.logger, self.confopts,
-                                          user.person_mail,
-                                          sshkeyname=key_name,
-                                          project=project, keyop='del',
-                                          foreign=user.person_type == 'foreign')
-                        if await email.send():
-                            nmail += 1
-                            self.logger.info(f"Send email for removed key {key_name} of {user.username_api} - {project}")
+                        nmail = 0
+                        for key_name in removed_keys:
+                            email = EmailSend(self.logger, self.confopts,
+                                              user.person_mail,
+                                              sshkeyname=key_name,
+                                              project=project, keyop='del',
+                                              foreign=user.person_type == 'foreign')
+                            if await email.send():
+                                nmail += 1
+                                self.logger.info(f"Send email for removed key {key_name} of {user.username_api} - {project}")
+                        if nmail == len(removed_keys):
                             user.mail_project_is_sshkeyremoved[project] = True
-                if nmail == len(removed_keys) * len(user.mail_project_is_sshkeyremoved.keys()):
-                    user.mail_name_sshkey = [key for key in user.mail_name_sshkey if not key.startswith('DEL:')]
+            if removed_keys and all(user.mail_project_is_sshkeyremoved.values()):
+                user.mail_name_sshkey = [key for key in user.mail_name_sshkey if not key.startswith('DEL:')]
 
     async def _email_account(self, users):
         for user in users:
@@ -158,11 +160,10 @@ class SendEmail(object):
                 continue
             nmail = 0
 
-            added_keys = [key for key in user.mail_name_sshkey if key.startswith('ADD:')]
-            removed_keys = [key for key in user.mail_name_sshkey if key.startswith('DEL:')]
+            added_keys = get_mail_name_sshkeys(user, 'ADD')
+            removed_keys = get_mail_name_sshkeys(user, 'DEL')
 
-            for sshkeyname in added_keys:
-                key_name = sshkeyname.split('ADD:', 1)[1]
+            for key_name in added_keys:
                 email = EmailSend(self.logger, self.confopts, user.person_mail,
                                   sshkeyname=key_name, keyop='add',
                                   foreign=user.person_type == 'foreign')
@@ -174,8 +175,7 @@ class SendEmail(object):
                 user.mail_name_sshkey = [key for key in user.mail_name_sshkey if not key.startswith('ADD:')]
 
             nmail = 0
-            for sshkeyname in removed_keys:
-                key_name = sshkeyname.split('DEL:', 1)[1]
+            for key_name in removed_keys:
                 email = EmailSend(self.logger, self.confopts, user.person_mail,
                                   sshkeyname=key_name, keyop='del',
                                   foreign=user.person_type == 'foreign')
@@ -185,68 +185,6 @@ class SendEmail(object):
             if nmail == len(removed_keys):
                 user.mail_is_sshkeyremoved = True
                 user.mail_name_sshkey = [key for key in user.mail_name_sshkey if not key.startswith('DEL:')]
-
-    async def _run_dry_project_org(self, users):
-        for user in users:
-            if user.is_activated_project:
-                for proj in user.is_activated_project:
-                    if not user.is_activated_project[proj]:
-                        self.logger.info(f"DRY-RUN: would send reactivation email to {user.username_api} - {proj} @ {user.person_mail}")
-            if user.mail_project_is_deactivated:
-                for proj in user.mail_project_is_deactivated:
-                    if not user.mail_project_is_deactivated[proj]:
-                        self.logger.info(f"DRY-RUN: would send deactivation email to {user.username_api} - {proj} @ {user.person_mail}")
-            for project in user.mail_project_is_opensend.keys():
-                if user.mail_project_is_opensend[project] == False:
-                    self.logger.info(f"DRY-RUN: would send new account email to {user.username_api} - {project} @ {user.person_mail}")
-            added_keys = [key for key in user.mail_name_sshkey if key.startswith('ADD:')]
-            removed_keys = [key for key in user.mail_name_sshkey if key.startswith('DEL:')]
-            for sshkeyname in added_keys:
-                key_name = sshkeyname.split('ADD:', 1)[1]
-                for project in user.mail_project_is_sshkeyadded.keys():
-                    if user.mail_project_is_sshkeyadded[project] == False:
-                        self.logger.info(f"DRY-RUN: would send added key {key_name} email to {user.username_api} - {project}")
-            for sshkeyname in removed_keys:
-                key_name = sshkeyname.split('DEL:', 1)[1]
-                for project in user.mail_project_is_sshkeyremoved.keys():
-                    if user.mail_project_is_sshkeyremoved[project] == False:
-                        self.logger.info(f"DRY-RUN: would send removed key {key_name} email to {user.username_api} - {project}")
-
-    async def _run_dry_flat(self, users):
-        for user in users:
-            if user.mail_is_activated:
-                self.logger.info(f"DRY-RUN: would send reactivation email to {user.username_api} @ {user.person_mail}")
-            if user.mail_is_deactivated:
-                self.logger.info(f"DRY-RUN: would send deactivation email to {user.username_api} @ {user.person_mail}")
-            if not user.mail_is_opensend:
-                self.logger.info(f"DRY-RUN: would send new account email to {user.username_api} @ {user.person_mail}")
-            if not user.mail_is_sshkeyadded:
-                added_keys = [key for key in user.mail_name_sshkey if key.startswith('ADD:')]
-                for sshkeyname in added_keys:
-                    key_name = sshkeyname.split('ADD:', 1)[1]
-                    self.logger.info(f"DRY-RUN: would send added key {key_name} email to {user.username_api}")
-            if not user.mail_is_sshkeyremoved:
-                removed_keys = [key for key in user.mail_name_sshkey if key.startswith('DEL:')]
-                for sshkeyname in removed_keys:
-                    key_name = sshkeyname.split('DEL:', 1)[1]
-                    self.logger.info(f"DRY-RUN: would send removed key {key_name} email to {user.username_api}")
-
-    async def run_dry(self):
-        try:
-            users = await self.dbsession.execute(select(User))
-            users = users.scalars().all()
-
-            if self.project_org:
-                await self._run_dry_project_org(users)
-            else:
-                await self._run_dry_flat(users)
-
-        except asyncio.CancelledError as exc:
-            self.logger.info('* Cancelling emailsend...')
-            raise exc
-
-        finally:
-            await self.dbsession.close()
 
     async def _run_project_org(self):
         users = await self.dbsession.execute(select(User))
@@ -302,9 +240,6 @@ class SendEmail(object):
             raise exc
 
     async def run(self):
-        if self.dry_run:
-            return await self.run_dry()
-
         try:
             if self.project_org:
                 await self._run_project_org()
