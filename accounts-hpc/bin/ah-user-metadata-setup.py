@@ -15,7 +15,7 @@ async def main():
 
     init_shared(sys.argv[0])
 
-    await UserMetadata(args).run()
+    await UserMetadata(sys.argv[0], args).run()
 
 
 if __name__ == '__main__':

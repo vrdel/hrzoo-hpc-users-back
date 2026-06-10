@@ -14,7 +14,7 @@ async def main():
 
     init_shared(sys.argv[0])
 
-    await LdapUpdate(args).run()
+    await LdapUpdate(sys.argv[0], args).run()
 
 if __name__ == '__main__':
     asyncio.run(main())
